@@ -68,11 +68,9 @@ if __name__ == "__main__":
                                     "Outflow", "Inflow", "Balance"],
                              dtype={'Outflow': str, 'Inflow': str},
                              skiprows=[0, 1])
-        __import__('ipdb').set_trace()
 
         df = pd.DataFrame(csv_df, columns=column_name)
 
     df = df.fillna('')
-    # TODO: Convert to the real filename
-    df.to_csv("test.csv", index=False)
+    df.to_csv(outpath, index=False)
     print(df)
