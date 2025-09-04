@@ -63,7 +63,7 @@ class Converter():
 
         else:
             csv_df = pd.read_csv(str(self.inpath.resolve()),
-                                 names=["Date", "ValueDate", "Ref", "Memo",
+                                 names=["_Date", "Date", "Ref", "Memo",
                                         "Outflow", "Inflow", "Balance"],
                                  dtype={'Outflow': str, 'Inflow': str},
                                  skiprows=[0, 1])
