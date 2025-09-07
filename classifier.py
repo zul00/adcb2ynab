@@ -25,18 +25,31 @@ class Classifier:
         """Update DataFrame with Category + Payee based on Memo/Description."""
 
         def map_class(desc: str):
-            for key, mapping in self.categories.items():
-                # __import__('ipdb').set_trace()
-                if key.lower() in desc.lower():
-                    return mapping["category"], mapping["payee"]
-            return "Uncategorized", desc  # default fallback
+            desc_l = str(desc).lower()
+            matches = []
 
-        # __import__('ipdb').set_trace()
+            # Check all categories and keywords
+            for category, mappings in self.categories.items():
+                for key, payee in mappings.items():
+                    if key.lower() in desc_l:
+                        matches.append((category, payee, key))
+
+            if len(matches) == 0:
+                return "Uncategorized", ""
+            elif len(matches) == 1:
+                category, payee, _ = matches[0]
+                return category, payee
+            else:
+                # Multiple matches → warn user
+                print(f"⚠️ Warning: Multiple matches for '{desc}': {matches}")
+                # Pick the first one by default
+                category, payee, _ = matches[0]
+                return category, payee
+
         df[["Category", "Payee"]] = df.apply(
             lambda row: pd.Series(map_class(row["Memo"])),
             axis=1
         )
-        # __import__('ipdb').set_trace()
         return df
 
     def classify_file(self, inpath: str, outpath: str = None) -> pd.DataFrame:
@@ -69,5 +82,4 @@ if __name__ == "__main__":
     df.to_csv("test.csv", index=False)
 
     print("Preview of classified data:")
-    __import__('ipdb').set_trace()
     print(df.head())
