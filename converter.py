@@ -20,6 +20,14 @@ class Converter():
     def __init__(self, inpath):
         self.inpath = Path(inpath)
 
+    def _is_date(self, value: str) -> bool:
+        # Check if first column is date
+        re_date = re.compile(r"\d{2}/\d{2}/\d{4}")
+        if re_date.match(value):
+            return True
+        else:
+            return False
+
     def get_update_date(self, input_file):
         re_update_date = re.compile(r"^.*To (\d{2})/(\d{2})/(\d{4})")
 
@@ -53,11 +61,13 @@ class Converter():
         print(f"Converted data will be stored in: {outpath}")
 
         column_name = ["Date", "Payee", "Memo", "Inflow", "Outflow"]
+
+        # Read and Convert into YNAB format
         if self.inpath.stem in ["diff_touchpoint", "diff_traveller"]:
             csv_df = pd.read_csv(str(self.inpath.resolve()),
                                  names=["Date", "Memo", "Dir", "Val"],
-                                 dtype={'Val': str},
-                                 skiprows=[0])
+                                 dtype={'Val': str}
+                                 )
             df = pd.DataFrame(csv_df, columns=column_name[:3])
             df[column_name[3:]] = csv_df.apply(self.process_cc_data_df, axis=1)
 
@@ -65,12 +75,16 @@ class Converter():
             csv_df = pd.read_csv(str(self.inpath.resolve()),
                                  names=["_Date", "Date", "Ref", "Memo",
                                         "Outflow", "Inflow", "Balance"],
-                                 dtype={'Outflow': str, 'Inflow': str},
-                                 skiprows=[0, 1])
+                                 dtype={'Outflow': str, 'Inflow': str}
+                                 )
 
             df = pd.DataFrame(csv_df, columns=column_name)
 
+        # Drop invalid rows
         df = df.fillna('')
+        df = df[df["Date"].apply(self._is_date)].reset_index(drop=True)
+
+        # Store dataframe into the file
         df.to_csv(outpath, index=False)
         print(df)
 
