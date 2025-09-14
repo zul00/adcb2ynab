@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "converter-project"
+version = "0.1.0"
+description = "ADCB to YNAB converter script."
+authors = [
+    { name = "Zulkarnaen", email = "zul.zulkarnaen@gmail.com" }
+]
+requires-python = ">=3.9"
+
+dependencies = [
+    "pandas",
+    "pyyaml",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[project.scripts]
+converter = "converter:main"

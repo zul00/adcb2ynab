@@ -89,7 +89,7 @@ class Converter():
         print(df)
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description='Parse')
     parser.add_argument('path', type=str, help='Path to the csv file.')
 
@@ -97,3 +97,7 @@ if __name__ == "__main__":
 
     converter = Converter(args.path)
     converter.convert()
+
+
+if __name__ == "__main__":
+    main()
