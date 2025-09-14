@@ -10,7 +10,7 @@ import argparse
 class InteractiveClassifier:
     def __init__(self, yaml_file="mapping.yaml"):
         self.yaml_file = Path(yaml_file)
-        self.skip_all = False
+        self.skip_all_interactive = False
         if self.yaml_file.exists():
             with open(self.yaml_file, "r") as f:
                 self.mapping = yaml.safe_load(f) or {}
@@ -52,22 +52,24 @@ class InteractiveClassifier:
         print(f"\n🆕 New transaction found: {memo}")
         print("  (Type 's' to skip ALL remaining transactions this session)")
 
-        parent = input("  Enter top-level category (or 's' to skip all): ").strip()
+        parent = input(
+            "  Enter top-level category (or 's' to skip all): ").strip()
         if parent.lower() == "s":
-            self.skip_all = True
-            return "Uncategorized", "Uncategorized", memo
+            self.skip_all_interactive = True
+            return "", "", ""
 
         # normal single-transaction skip (press Enter to skip just this one)
         if not parent:
             print("⏭️ Skipped this transaction only")
-            return "Uncategorized", "Uncategorized", memo
+            return "", "", ""
 
         child = input("  Enter subcategory: ").strip()
         if not child:
             print("⏭️ Skipped this transaction only")
-            return "Uncategorized", "Uncategorized", memo
+            return "", "", ""
 
-        payee = input(f"  Enter payee name [{suggested_payee or memo}]: ").strip() or suggested_payee or memo
+        payee = input(
+            f"  Enter payee name [{suggested_payee or memo}]: ").strip() or suggested_payee or memo
         key = input(f"  Enter match key [{memo}]: ").strip() or memo
 
         self.mapping.setdefault(parent, {}).setdefault(child, {})
@@ -79,9 +81,10 @@ class InteractiveClassifier:
 
     def classify(self, df: pd.DataFrame) -> pd.DataFrame:
         total = len(df)
-        pre_labeled = sum(bool(self.find_mapping(str(row["Memo"]).strip()))
-                          for _, row in df.iterrows())
-        labeled = pre_labeled
+        pre_labeled = sum(
+            bool(self.find_mapping(str(row["Memo"]).strip()))
+            for _, row in df.iterrows()
+        )
         print(
             f"🔍 Found {pre_labeled}/{total} already labeled from mapping.yaml")
 
@@ -89,44 +92,26 @@ class InteractiveClassifier:
 
         for _, row in df.iterrows():
             memo = str(row["Memo"]).strip()
-
-            # Find map if exists
             mapped = self.find_mapping(memo)
 
             if mapped:
                 parent, child, payee = mapped
+            elif not self.skip_all_interactive:
+                parent, child, payee = self.ask_user(memo, row.get("Payee"))
             else:
-                if self.skip_all:   # user already chose to skip all
-                    parent, child, payee = "Uncategorized", "Uncategorized", memo
-                else:
-                    print(
-                        f"\nProgress: {labeled}/{total} labeled, {total - labeled} unlabeled")
-                    parent, child, payee = self.ask_user(
-                        memo, row.get("Payee"))
-                    if self.skip_all:  # break out after current row
-                        parent, child, payee = "Uncategorized", "Uncategorized", memo
+                # Non-interactive mode: just mark Uncategorized
+                parent, child, payee = "", "", ""
 
-                if parent != "Uncategorized" and not self.skip_all:
-                    labeled += 1
+            if parent and child and payee:
+                categories.append(f"{parent}:{child}")
+                payees.append(payee)
+            else:
+                categories.append("")
+                payees.append("")
 
-            categories.append(f"{parent}:{child}")
-            payees.append(payee)
-
-            if self.skip_all:
-                # mark all remaining as Uncategorized and exit loop
-                remaining = total - len(categories)
-                print(
-                    f"⏩ Global skip activated. Skipping {remaining} remaining transactions.")
-                break
-
-        # Fill remaining rows if skipped mid-loop
-        while len(categories) < total:
-            categories.append("Uncategorized:Uncategorized")
-            payees.append(df.iloc[len(categories)-1]["Memo"])
-
-        print(f"\n🎯 Final progress: {labeled}/{total} labeled")
         df["Category"] = categories
-        df["Payee_Clean"] = payees
+        df["Payee"] = payees
+
         return df
 
 
@@ -145,6 +130,7 @@ if __name__ == "__main__":
     df = pd.read_csv(args.csv)
 
     df = clf.classify(df)
+    print(df)
 
     df.to_csv(args.out, index=False)
     print("\n✅ Classification complete. Saved to classified_statement.csv")
