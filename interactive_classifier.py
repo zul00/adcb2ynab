@@ -7,14 +7,10 @@ from pathlib import Path
 import argparse
 
 
-import yaml
-import pandas as pd
-from pathlib import Path
-
-
-class Classifier:
+class InteractiveClassifier:
     def __init__(self, yaml_file="mapping.yaml"):
         self.yaml_file = Path(yaml_file)
+        self.skip_all = False
         if self.yaml_file.exists():
             with open(self.yaml_file, "r") as f:
                 self.mapping = yaml.safe_load(f) or {}
@@ -52,43 +48,29 @@ class Classifier:
         return None  # no match
 
     def ask_user(self, memo, suggested_payee=None):
-        """Ask user to classify unmapped memo, with skip option"""
+        """Ask user to classify unmapped memo, with global skip"""
         print(f"\n🆕 New transaction found: {memo}")
-        print("  (Press Enter or type 's' at any step to skip this transaction)")
+        print("  (Type 's' to skip ALL remaining transactions this session)")
 
-        parent = input(
-            "  Enter top-level category (e.g. Frequent, Non-Monthly, Kids): ").strip()
-        if not parent or parent.lower() == "s":
-            print("⏭️ Skipped")
-            return "", "", ""
+        parent = input("  Enter top-level category (or 's' to skip all): ").strip()
+        if parent.lower() == "s":
+            self.skip_all = True
+            return "Uncategorized", "Uncategorized", memo
 
-        child = input(
-            "  Enter subcategory (e.g. Groceries, Transportation): ").strip()
-        if not child or child.lower() == "s":
-            print("⏭️ Skipped")
-            return "", "", ""
+        # normal single-transaction skip (press Enter to skip just this one)
+        if not parent:
+            print("⏭️ Skipped this transaction only")
+            return "Uncategorized", "Uncategorized", memo
 
-        payee = input(
-            f"  Enter payee name [{suggested_payee or memo}]: ").strip()
-        if not payee or payee.lower() == "s":
-            print("⏭️ Skipped")
-            return "", "", ""
-        else:
-            payee = payee or suggested_payee or memo
+        child = input("  Enter subcategory: ").strip()
+        if not child:
+            print("⏭️ Skipped this transaction only")
+            return "Uncategorized", "Uncategorized", memo
 
-        key = input(
-            f"  Enter match key (substring to recognize this vendor) [{memo}]: ").strip()
-        if not key or key.lower() == "s":
-            print("⏭️ Skipped")
-            return "", "", ""
-        else:
-            key = key or memo
+        payee = input(f"  Enter payee name [{suggested_payee or memo}]: ").strip() or suggested_payee or memo
+        key = input(f"  Enter match key [{memo}]: ").strip() or memo
 
-        # Create nested structure if missing
-        self.mapping.setdefault(parent, {})
-        self.mapping[parent].setdefault(child, {})
-
-        # Save new mapping
+        self.mapping.setdefault(parent, {}).setdefault(child, {})
         self.mapping[parent][child][key] = payee
         self.save_mapping()
         print(f"✅ Added mapping: {parent} > {child} > {key} → {payee}")
@@ -96,44 +78,55 @@ class Classifier:
         return parent, child, payee
 
     def classify(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Classify DataFrame interactively with progress based on YAML mapping"""
-
-        categories, payees = [], []
-
         total = len(df)
-
-        # Pre-check which are already labeled
-        pre_labeled = 0
-        for _, row in df.iterrows():
-            memo = str(row["Memo"]).strip()
-            if self.find_mapping(memo):
-                pre_labeled += 1
-
+        pre_labeled = sum(bool(self.find_mapping(str(row["Memo"]).strip()))
+                          for _, row in df.iterrows())
         labeled = pre_labeled
         print(
             f"🔍 Found {pre_labeled}/{total} already labeled from mapping.yaml")
 
-        for idx, row in df.iterrows():
+        categories, payees = [], []
+
+        for _, row in df.iterrows():
             memo = str(row["Memo"]).strip()
+
+            # Find map if exists
             mapped = self.find_mapping(memo)
 
             if mapped:
                 parent, child, payee = mapped
             else:
-                print(
-                    f"\nProgress: {labeled}/{total} labeled, {total - labeled} unlabeled")
-                parent, child, payee = self.ask_user(memo, row.get("Payee"))
+                if self.skip_all:   # user already chose to skip all
+                    parent, child, payee = "Uncategorized", "Uncategorized", memo
+                else:
+                    print(
+                        f"\nProgress: {labeled}/{total} labeled, {total - labeled} unlabeled")
+                    parent, child, payee = self.ask_user(
+                        memo, row.get("Payee"))
+                    if self.skip_all:  # break out after current row
+                        parent, child, payee = "Uncategorized", "Uncategorized", memo
 
-                print(parent, child, payee)
-                if parent != "Uncategorized":
+                if parent != "Uncategorized" and not self.skip_all:
                     labeled += 1
 
             categories.append(f"{parent}:{child}")
             payees.append(payee)
 
+            if self.skip_all:
+                # mark all remaining as Uncategorized and exit loop
+                remaining = total - len(categories)
+                print(
+                    f"⏩ Global skip activated. Skipping {remaining} remaining transactions.")
+                break
+
+        # Fill remaining rows if skipped mid-loop
+        while len(categories) < total:
+            categories.append("Uncategorized:Uncategorized")
+            payees.append(df.iloc[len(categories)-1]["Memo"])
+
         print(f"\n🎯 Final progress: {labeled}/{total} labeled")
         df["Category"] = categories
-        df["Payee"] = payees
+        df["Payee_Clean"] = payees
         return df
 
 
@@ -148,7 +141,7 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    clf = Classifier(args.yaml)
+    clf = InteractiveClassifier(args.yaml)
     df = pd.read_csv(args.csv)
 
     df = clf.classify(df)
