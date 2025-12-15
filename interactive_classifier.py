@@ -8,8 +8,11 @@ import argparse
 
 
 class InteractiveClassifier:
-    def __init__(self, yaml_file="mapping.yaml"):
+    def __init__(self, yaml_file: str, csv_file: str):
         self.yaml_file = Path(yaml_file)
+        self.csv_file = Path(csv_file)
+        self.df = pd.read_csv(csv_file, quotechar='"')
+
         self.skip_all_interactive = False
         if self.yaml_file.exists():
             with open(self.yaml_file, "r") as f:
@@ -79,18 +82,18 @@ class InteractiveClassifier:
 
         return parent, child, payee
 
-    def classify(self, df: pd.DataFrame) -> pd.DataFrame:
-        total = len(df)
+    def classify(self) -> pd.DataFrame:
+        total = len(self.df)
         pre_labeled = sum(
             bool(self.find_mapping(str(row["Memo"]).strip()))
-            for _, row in df.iterrows()
+            for _, row in self.df.iterrows()
         )
         print(
             f"🔍 Found {pre_labeled}/{total} already labeled from mapping.yaml")
 
         categories, payees = [], []
 
-        for _, row in df.iterrows():
+        for _, row in self.df.iterrows():
             memo = str(row["Memo"]).strip()
             mapped = self.find_mapping(memo)
 
@@ -109,10 +112,14 @@ class InteractiveClassifier:
                 categories.append("")
                 payees.append("")
 
-        df["Category"] = categories
-        df["Payee"] = payees
+        self.df["Category"] = categories
+        self.df["Payee"] = payees
 
-        return df
+        return self.df
+
+    def save_classified_data(self):
+        self.df.to_csv(self.csv_file, index=False)
+        print(f"\n✅ Classification complete. Saved to {self.csv_file}")
 
 
 if __name__ == "__main__":
@@ -126,11 +133,6 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    clf = InteractiveClassifier(args.yaml)
-    df = pd.read_csv(args.csv)
-
-    df = clf.classify(df)
-    print(df)
-
-    df.to_csv(args.out, index=False)
-    print("\n✅ Classification complete. Saved to classified_statement.csv")
+    clf = InteractiveClassifier(args.yaml, args.csv)
+    df = clf.classify()
+    clf.save_classified_data()
